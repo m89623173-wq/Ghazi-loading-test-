@@ -1,0 +1,133 @@
+name: Live load test (private code, local environment)
+# Public repo on purpose: public repos get the 4 vCPU / 16 GB runner. The private code is checked out with a READ-ONLY deploy key,
+# runs only on the runner, and nothing from it is printed here. Detailed logs go (redacted) to a branch of the PRIVATE repo.
+on:
+  workflow_dispatch:
+    inputs:
+      steps:
+        description: 'Virtual users per step, comma separated (the test stops at the first step that breaks the limits)'
+        default: '500,1000,2000,3000,4000,5000,6000,8000'
+      ramp_seconds:
+        default: '40'
+      hold_seconds:
+        default: '60'
+      with_logged_in:
+        description: 'Also send logged-in traffic (creates dummy students in the TEST Supabase project)'
+        type: boolean
+        default: true
+      to_grafana:
+        description: 'Send metrics to Grafana Cloud'
+        type: boolean
+        default: true
+permissions:
+  contents: read
+concurrency:
+  group: live-load
+  cancel-in-progress: false
+jobs:
+  load:
+    if: github.actor == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 170
+    defaults:
+      run:
+        shell: bash
+    env:
+      PRIVATE_REPO: m89623173-wq/ghazi--force--prep-
+      TESTID: loadlocal-${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: m89623173-wq/ghazi--force--prep-
+          ssh-key: ${{ secrets.PRIV_READ_KEY }}
+          path: app
+      - name: Runner facts (proves the machine size)
+        run: |
+          { echo "## Runner"; echo "- CPUs: $(nproc), RAM: $(free -g | awk '/Mem:/{print $2}') GB, kernel: $(uname -r | cut -d- -f1)"; echo "- server pinned to CPUs 0-1, k6 pinned to CPUs 2-3 (so they do not steal CPU from each other)"; } | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Build the environment file from this repo's secrets (never printed)
+        env:
+          ALL_SECRETS: ${{ toJSON(secrets) }}
+        run: python3 scripts/make_env.py
+      - name: Install and build the app (output kept off the public log)
+        run: |
+          mkdir -p diag
+          cd app
+          npm ci --no-audit --no-fund --ignore-scripts > ../diag/npm.txt 2>&1 || { echo "npm ci failed (details go to the private repo)"; echo FAIL > ../diag/failed; exit 1; }
+          npm run build > ../diag/build.txt 2>&1 || { echo "build failed (details go to the private repo)"; echo FAIL > ../diag/failed; exit 1; }
+          echo "app built"
+      - name: Install k6 (free, open source)
+        run: |
+          curl -sL https://github.com/grafana/k6/releases/download/v0.54.0/k6-v0.54.0-linux-amd64.tar.gz | tar xz --strip-components=1 -C /tmp k6-v0.54.0-linux-amd64/k6
+          /tmp/k6 version | head -1
+      - name: Start the server on CPUs 0-1
+        run: |
+          cd app
+          taskset -c 0,1 node --env-file=.env dist/server.cjs > ../diag/server.log 2>&1 &
+          echo $! > ../server.pid
+          for i in $(seq 1 90); do curl -fs -o /dev/null http://127.0.0.1:3000/api/health && break; sleep 2; done
+          curl -s -o /dev/null -w "server health: HTTP %{http_code}\n" http://127.0.0.1:3000/api/health
+      - name: Dummy students and tokens (TEST Supabase project only)
+        if: inputs.with_logged_in
+        continue-on-error: true
+        run: |
+          cd app
+          python -m pip install -q requests psycopg2-binary redis boto3 aiohttp reportlab edge-tts arabic-reshaper python-bidi playwright > ../diag/pip.txt 2>&1
+          mkdir -p kit_state
+          python - > ../diag/register.txt 2>&1 <<'PY'
+          import json, time
+          from orchestrator import TEST_OWNER_EMAIL
+          url = next(l.split("=", 1)[1].strip() for l in open(".env", encoding="utf-8") if l.startswith("SUPABASE_URL="))
+          json.dump({"ref": url.split("//")[1].split(".")[0], "created_by_kit": True, "owner_email": TEST_OWNER_EMAIL, "created_at": time.strftime("%Y-%m-%d %H:%M:%S")}, open("kit_state/test_project.json", "w"))
+          PY
+          python orchestrator.py stage dummy > ../diag/dummy.txt 2>&1 || { echo "dummy accounts failed (details go to the private repo)"; exit 1; }
+          python -c "import generate_proof as g, json; t=g.make_token_pool(60); json.dump(t, open('../tokens.json','w')); print('tokens', len(t))" > ../diag/tokens.txt 2>&1 || { echo "token pool failed"; exit 1; }
+          tail -1 ../diag/tokens.txt
+      - name: Start the CPU / RAM sampler
+        run: |
+          nohup python3 scripts/sampler.py > diag/sampler.log 2>&1 &
+          echo "sampler started"
+      - name: Run the steps (stops at the first step that breaks the limits)
+        env:
+          STEPS: ${{ inputs.steps }}
+          RAMP: ${{ inputs.ramp_seconds }}
+          HOLD: ${{ inputs.hold_seconds }}
+          TO_GRAFANA: ${{ inputs.to_grafana && '1' || '0' }}
+          K6_PROMETHEUS_RW_SERVER_URL: ${{ secrets.K6_PROMETHEUS_RW_SERVER_URL }}
+          K6_PROMETHEUS_RW_USERNAME: ${{ secrets.K6_PROMETHEUS_RW_USERNAME }}
+          K6_PROMETHEUS_RW_PASSWORD: ${{ secrets.K6_PROMETHEUS_RW_PASSWORD }}
+          K6_PROMETHEUS_RW_TREND_STATS: 'p(50),p(95),p(99),avg,max'
+          K6_PROMETHEUS_RW_PUSH_INTERVAL: 10s
+        run: |
+          [ -f tokens.json ] && export TOKENS_FILE="$GITHUB_WORKSPACE/tokens.json"
+          python3 scripts/run_steps.py 2>&1 | sed -E 's#https?://[^ ]+#<url>#g' | tee diag/steps.txt
+      - name: Result table (numbers only)
+        if: always()
+        run: |
+          [ -f results.md ] && { echo "## Result"; cat results.md; } | tee -a "$GITHUB_STEP_SUMMARY" || echo "no results"
+      - name: Send redacted diagnostics to the PRIVATE repo (branch ci-results)
+        if: always()
+        env:
+          ALL_SECRETS: ${{ toJSON(secrets) }}
+          PRIV_WRITE_KEY: ${{ secrets.PRIV_WRITE_KEY }}
+        run: |
+          mkdir -p /tmp/out; for f in diag/*.txt diag/*.log metrics.csv results.md results.json k6_*.log; do [ -f "$f" ] && tail -n 400 "$f" | python3 scripts/redact.py > "/tmp/out/$(basename "$f")"; done
+          mkdir -p ~/.ssh; printf '%s\n' "$PRIV_WRITE_KEY" > ~/.ssh/wk; chmod 600 ~/.ssh/wk
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/wk -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+          rm -rf /tmp/priv; git clone -q --depth 1 --branch ci-results "git@github.com:${PRIVATE_REPO}.git" /tmp/priv || exit 0
+          cd /tmp/priv && git config user.name loadtest-bot && git config user.email loadtest-bot@users.noreply.github.com
+          rm -rf "$TESTID" && mkdir "$TESTID" && cp /tmp/out/* "$TESTID"/ 2>/dev/null; git add -A && git commit -q -m "load test $TESTID" || exit 0
+          for i in 1 2 3; do git push -q origin ci-results && break; git pull -q --rebase origin ci-results; done
+          shred -u ~/.ssh/wk 2>/dev/null || rm -f ~/.ssh/wk; echo "diagnostics stored privately"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: load-results-numbers-only
+          path: |
+            results.md
+            results.json
+          if-no-files-found: ignore
