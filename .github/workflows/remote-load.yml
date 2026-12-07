@@ -72,3 +72,14 @@ jobs:
           path: shards
       - name: Merge
         run: python3 scripts/merge_shards.py | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Send the numbers to the PRIVATE repo (branch ci-results)
+        env:
+          PRIV_WRITE_KEY: ${{ secrets.PRIV_WRITE_KEY }}
+        run: |
+          mkdir -p ~/.ssh; printf '%s\n' "$PRIV_WRITE_KEY" > ~/.ssh/wk; chmod 600 ~/.ssh/wk
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/wk -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+          rm -rf /tmp/priv; git clone -q --depth 1 --branch ci-results git@github.com:m89623173-wq/ghazi--force--prep-.git /tmp/priv || exit 0
+          cd /tmp/priv && git config user.name loadtest-bot && git config user.email loadtest-bot@users.noreply.github.com
+          D=remoteload-${{ github.run_number }}; rm -rf $D && mkdir $D && cp "$GITHUB_WORKSPACE/merged.md" $D/ && for f in "$GITHUB_WORKSPACE"/shards/*/results.json; do n=$(basename $(dirname $f)); cp $f "$D/$n.json"; done
+          git add -A && git commit -q -m "remote load $D" && for i in 1 2 3; do git push -q origin ci-results && break; git pull -q --rebase origin ci-results; done
+          shred -u ~/.ssh/wk 2>/dev/null || rm -f ~/.ssh/wk; echo "numbers stored privately"
