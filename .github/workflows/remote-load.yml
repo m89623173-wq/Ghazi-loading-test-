@@ -36,7 +36,8 @@ jobs:
       - name: Install k6
         run: curl -sL https://github.com/grafana/k6/releases/download/v0.54.0/k6-v0.54.0-linux-amd64.tar.gz | tar xz --strip-components=1 -C /tmp k6-v0.54.0-linux-amd64/k6
       - name: Machine
-        run: echo "shard ${{ matrix.shard }}$(printf ': %s CPUs, %s GB RAM' "$(nproc)" "$(free -g | awk '/Mem:/{print $2}')")"
+        run: |
+          echo "shard ${{ matrix.shard }} has $(nproc) CPUs and $(free -g | awk '/Mem:/{print $2}') GB RAM"
       - name: Preflight
         run: |
           c=$(curl -s -o /dev/null -m 30 -w '%{http_code}' -A 'Mozilla/5.0 preflight' "${{ inputs.target_url }}/api/health"); echo "target health: HTTP $c"; [ "$c" = "200" ]
