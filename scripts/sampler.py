@@ -1,6 +1,6 @@
 """Samples CPU (% of ONE core) and RSS of the server and of k6 every 2 s -> metrics.csv (ts,step,server_cpu,server_rss_mb,k6_cpu,k6_rss_mb,load1)."""
 import os, sys, time, subprocess
-pid = int(open("server.pid").read().strip()); out = open("metrics.csv", "a", buffering=1); hz = os.sysconf("SC_CLK_TCK")
+pid = int(open("server.pid").read().strip()) if os.path.exists("server.pid") else 0; out = open("metrics.csv", "a", buffering=1); hz = os.sysconf("SC_CLK_TCK")
 def stat(p):
     try:
         f = open(f"/proc/{p}/stat").read().rsplit(")", 1)[1].split(); rss = int([l for l in open(f"/proc/{p}/status") if l.startswith("VmRSS")][0].split()[1]) / 1024

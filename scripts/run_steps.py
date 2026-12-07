@@ -9,12 +9,12 @@ def m(d, k, f):
 for n in steps:
     open("step.txt", "w").write(str(n)); t0 = time.time()
     env = {**os.environ, "MAX_VUS": str(n), "RAMP": str(ramp), "HOLD": str(hold)}
-    cmd = ["taskset", "-c", os.environ.get("K6_CPUS", "2,3"), "/tmp/k6", "run", "--tag", f"testid={os.environ['TESTID']}", "--tag", f"step={n}", "--summary-export", f"k6_{n}.json", "k6/ramp.js"]
+    cmd = ([] if os.environ.get("REMOTE") else ["taskset", "-c", os.environ.get("K6_CPUS", "2,3")]) + ["/tmp/k6", "run", "--tag", f"testid={os.environ['TESTID']}", "--tag", f"step={n}", "--summary-export", f"k6_{n}.json", "k6/ramp.js"]
     if os.environ.get("TO_GRAFANA") == "1": cmd[4:4] = ["-o", "experimental-prometheus-rw"]
     with open(f"k6_{n}.log", "w") as lg: rc = subprocess.run(["timeout", str(ramp + hold + 90)] + cmd, env=env, stdout=lg, stderr=subprocess.STDOUT).returncode
     t1 = time.time(); d = json.load(open(f"k6_{n}.json")) if os.path.exists(f"k6_{n}.json") else {}
     cpu = rss = kcpu = 0
-    for r in csv.reader(open("metrics.csv")):
+    for r in (csv.reader(open("metrics.csv")) if os.path.exists("metrics.csv") else []):
         if len(r) >= 7 and r[1] == str(n): cpu, rss, kcpu = max(cpu, int(r[2])), max(rss, int(r[3])), max(kcpu, int(r[4]))
     fail = m(d, "http_req_failed", "value"); fail = m(d, "http_req_failed", "rate") if fail is None else fail
     p95, p99, rps, reqs = m(d, "http_req_duration", "p(95)"), m(d, "http_req_duration", "p(99)"), m(d, "http_reqs", "rate"), m(d, "http_reqs", "count")

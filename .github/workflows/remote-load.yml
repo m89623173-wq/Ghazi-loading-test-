@@ -1,0 +1,73 @@
+name: Remote load test (4 separate 4-vCPU generators against a LIVE URL)
+on:
+  workflow_dispatch:
+    inputs:
+      target_url:
+        description: 'The live https:// URL'
+        required: true
+      steps:
+        description: 'TOTAL concurrent users per step (split evenly over the 4 generators)'
+        default: '1000,2000,3000,4000,5000'
+      ramp_seconds:
+        default: '40'
+      hold_seconds:
+        default: '60'
+permissions:
+  contents: read
+concurrency:
+  group: remote-load
+  cancel-in-progress: false
+jobs:
+  load:
+    if: github.actor == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Install k6
+        run: curl -sL https://github.com/grafana/k6/releases/download/v0.54.0/k6-v0.54.0-linux-amd64.tar.gz | tar xz --strip-components=1 -C /tmp k6-v0.54.0-linux-amd64/k6
+      - name: Machine
+        run: echo "shard ${{ matrix.shard }}$(printf ': %s CPUs, %s GB RAM' "$(nproc)" "$(free -g | awk '/Mem:/{print $2}')")"
+      - name: Preflight
+        run: |
+          c=$(curl -s -o /dev/null -m 30 -w '%{http_code}' -A 'Mozilla/5.0 preflight' "${{ inputs.target_url }}/api/health"); echo "target health: HTTP $c"; [ "$c" = "200" ]
+      - name: Run the steps (each generator carries 1/4 of every step)
+        env:
+          REMOTE: '1'
+          TARGET_URL: ${{ inputs.target_url }}
+          TESTID: remote-${{ github.run_number }}-s${{ matrix.shard }}
+          RAMP: ${{ inputs.ramp_seconds }}
+          HOLD: ${{ inputs.hold_seconds }}
+          TO_GRAFANA: '0'
+          ALL_STEPS: ${{ inputs.steps }}
+        run: |
+          export STEPS="$(python3 -c "import os;print(','.join(str(max(1, round(int(x)/4))) for x in os.environ['ALL_STEPS'].split(',') if x.strip()))")"
+          nohup python3 scripts/sampler.py > /dev/null 2>&1 &
+          python3 scripts/run_steps.py 2>&1 | sed -E 's#https?://[^ ]+#<url>#g'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shard-${{ matrix.shard }}
+          path: results.json
+          if-no-files-found: ignore
+  merge:
+    needs: load
+    if: always() && github.actor == github.repository_owner
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: shard-*
+          path: shards
+      - name: Merge
+        run: python3 scripts/merge_shards.py | tee -a "$GITHUB_STEP_SUMMARY"
