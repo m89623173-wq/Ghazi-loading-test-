@@ -10,7 +10,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: npm i --no-audit --no-fund playwright@1.49.0 && npx playwright install --with-deps chromium
-      - run: bash lc/check.sh
+      - run: node lc/browser.mjs
       - if: always()
         run: |
           mkdir -p /tmp/p && cp lc-out/r.txt /tmp/p/ && cd /tmp/p && git init -q && git config user.name ci && git config user.email ci@users.noreply.github.com && git add -A && git commit -qm c
