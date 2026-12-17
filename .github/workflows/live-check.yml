@@ -1,0 +1,17 @@
+name: live-check
+on: { push: { branches: [live-check], paths: ['lc/run.txt'] } }
+permissions: { contents: write }
+jobs:
+  c:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm i --no-audit --no-fund playwright@1.49.0 && npx playwright install --with-deps chromium
+      - run: bash lc/check.sh
+      - if: always()
+        run: |
+          mkdir -p /tmp/p && cp lc-out/r.txt /tmp/p/ && cd /tmp/p && git init -q && git config user.name ci && git config user.email ci@users.noreply.github.com && git add -A && git commit -qm c
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:live-results
