@@ -1,0 +1,4 @@
+bundle has: sentry DSN=true | posthog key=true | GA id=true
+Sentry direct ingest: HTTP 200 {"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+network responses by tracker: {"posthog":[200,200,200,200,200],"ga4":[200],"sentry":[200,200,200,200,200,200]}
+CSP violations in console: none
