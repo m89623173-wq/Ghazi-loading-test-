@@ -1,12 +1,14 @@
 import { chromium } from 'playwright'; import fs from 'node:fs';
 const L = 'https://gh-998852aeed494c54a7652d8edd383f34.ecs.ap-southeast-2.on.aws'; const out = [];
-const b = await chromium.launch(); const p = await (await b.newContext()).newPage();
-await p.goto(L, { waitUntil: 'networkidle' }).catch(() => {}); await p.waitForTimeout(2000);
-const r = await p.evaluate(async () => {
-  const o = {}; const s = await fetch('/api/settings', { headers: { 'accept-encoding': 'gzip' } }); const t = await s.text(); o.settings = { status: s.status, decodedBytes: t.length };
-  try { const j = JSON.parse(t); const d = j.data || j; o.settings.hasLogsKey = 'logs' in d; o.settings.keys = Object.keys(d).length; } catch { o.settings.parse = 'failed'; }
-  const pk = await fetch('/api/auth/passkey/login/options', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'nobody-layout-check@example.com' }) }); const pt = await pk.text();
-  o.passkey = { status: pk.status, code: (pt.match(/"code":"([A-Z_]+)"/) || [])[1] || null, rpMismatch: /RPID_MISMATCH|does not match configured/.test(pt), untrustedOrigin: /UNTRUSTED/.test(pt), snippet: pt.slice(0, 160) };
-  return o;
-});
-out.push(JSON.stringify(r, null, 1)); await b.close(); fs.mkdirSync('lc-out', { recursive: true }); fs.writeFileSync('lc-out/r.txt', out.join('\n') + '\n');
+const b = await chromium.launch(); const ctx = await b.newContext(); const p = await ctx.newPage(); const seen = {};
+const kind = u => /sentry\.io/.test(u) ? 'sentry' : /posthog/.test(u) ? 'posthog' : /google-analytics|googletagmanager|analytics\.google/.test(u) ? 'ga4' : null;
+p.on('response', r => { const k = kind(r.url()); if (k) (seen[k] ||= []).push(r.status()); });
+p.on('requestfailed', r => { const k = kind(r.url()); if (k) (seen[k] ||= []).push('FAILED ' + (r.failure()?.errorText || '')); });
+const csp = []; p.on('console', m => { if (/Content Security Policy|violates/i.test(m.text())) csp.push(m.text().slice(0, 120)); });
+const html = await (await fetch(L + '/')).text(); const js = [...html.matchAll(/\/assets\/[\w.-]+\.js/g)].map(m => m[0]); let all = ''; for (const j of new Set(js)) all += await (await fetch(L + j)).text();
+out.push('bundle has: sentry DSN=' + /https:\/\/[0-9a-f]+@[\w.]*sentry\.io\/\d+/.test(all) + ' | posthog key=' + /phc_[A-Za-z0-9]{20,}/.test(all) + ' | GA id=' + /G-[A-Z0-9]{8,12}/.test(all));
+await p.goto(L, { waitUntil: 'networkidle' }).catch(() => {}); await p.waitForTimeout(3000);
+await p.evaluate(() => { setTimeout(() => { throw new Error('tracking-audit test error (safe to ignore)'); }, 10); }); await p.waitForTimeout(4000);
+await p.evaluate(() => window.dispatchEvent(new PromiseRejectionEvent('unhandledrejection', { promise: Promise.resolve(), reason: new Error('tracking-audit rejection (safe to ignore)') }))).catch(() => {}); await p.waitForTimeout(3000);
+out.push('network responses by tracker: ' + JSON.stringify(seen)); out.push('CSP violations in console: ' + (csp.length ? JSON.stringify(csp) : 'none'));
+await b.close(); fs.mkdirSync('lc-out', { recursive: true }); fs.writeFileSync('lc-out/r.txt', out.join('\n') + '\n');
