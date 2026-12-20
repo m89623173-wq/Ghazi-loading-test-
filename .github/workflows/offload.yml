@@ -1,11 +1,11 @@
 name: "offload - encrypted private source, tests and builds on public free minutes"
-# The private source is only ever stored here AGE-ENCRYPTED (bundle/src.tar.gz.age). The key is a secret of this repo.
-# Public logs show only suite names and pass/fail counts; every detailed output is encrypted into an artifact that only the owner can open.
+# Private source is stored here only AGE-ENCRYPTED (bundle/src.tar.gz.age); the key is a secret of this repo.
+# Public output = suite names + pass/fail counts. All details go encrypted to the offload-results branch (only the owner can decrypt).
 on:
   push:
     branches: [offload]
 permissions:
-  contents: read
+  contents: write
 concurrency:
   group: offload
   cancel-in-progress: true
@@ -25,27 +25,34 @@ jobs:
           AGE_KEY: ${{ secrets.AGE_KEY }}
         run: |
           sudo apt-get install -y -qq age > /dev/null
-          umask 077; printf '%s\n' "$AGE_KEY" > /tmp/k
+          umask 077; printf '%s
+' "$AGE_KEY" > /tmp/k
           mkdir -p /tmp/app && age -d -i /tmp/k bundle/src.tar.gz.age | tar xz -C /tmp/app
           shred -u /tmp/k; echo "source decrypted: $(ls /tmp/app | wc -l) top-level entries"
       - name: Install, typecheck, run all tests (details encrypted)
         working-directory: /tmp/app
         run: |
           mkdir -p /tmp/out
-          npm ci --no-audit --no-fund --ignore-scripts > /tmp/out/npm.txt 2>&1 && echo "npm ci: OK" || { echo "npm ci: FAILED"; }
-          out=$(npx tsc --noEmit 2>&1); rc=$?; echo "$out" > /tmp/out/tsc.txt; echo "tsc: rc=$rc ($(echo "$out" | grep -c 'error TS') errors)"
-          node --experimental-strip-types scripts/run_all_tests.mjs > /tmp/out/tests.txt 2>&1; trc=$?
-          grep -E '^(PASS|FAIL) ' /tmp/out/tests.txt | cut -c1-140 || true
-          echo "run_all_tests: rc=$trc"
-          echo "$rc $trc" > /tmp/out/rc.txt
-      - name: Encrypt the details
+          npm ci --no-audit --no-fund --ignore-scripts > /tmp/out/npm.txt 2>&1; nrc=$?
+          out=$(npx tsc --noEmit 2>&1); trc=$?; echo "$out" > /tmp/out/tsc.txt
+          node --experimental-strip-types scripts/run_all_tests.mjs > /tmp/out/tests.txt 2>&1; rrc=$?
+          { echo "npm ci rc=$nrc"; echo "tsc rc=$trc errors=$(grep -c 'error TS' /tmp/out/tsc.txt)"; grep -E '^(PASS|FAIL) ' /tmp/out/tests.txt | cut -c1-150; echo "run_all_tests rc=$rrc";
+            if [ $nrc = 0 ] && [ $trc = 0 ] && [ $rrc = 0 ]; then echo "OVERALL: GREEN"; else echo "OVERALL: RED"; fi; } > /tmp/out/summary.txt
+      - name: Encrypt details, publish results to the results branch
         if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          sudo apt-get install -y -qq age > /dev/null || true
-          tar cz -C /tmp out | age -r "$AGE_PUB" -o /tmp/results-tests.tar.gz.age
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: results-tests, path: /tmp/results-tests.tar.gz.age, retention-days: 7 }
+          tar cz -C /tmp out | age -r "$AGE_PUB" -o /tmp/details.tar.gz.age
+          git clone -q --depth 1 -b offload-results "https://x-access-token:$GH_TOKEN@github.com/${{ github.repository }}" /tmp/res
+          d=/tmp/res/run-${{ github.run_number }}-typecheck-and-tests; mkdir -p $d
+          cp /tmp/details.tar.gz.age $d/; cp /tmp/out/summary.txt $d/ 2>/dev/null || echo "no summary" > $d/summary.txt
+          cd /tmp/res && git add -A && git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "results run-${{ github.run_number }} typecheck-and-tests"
+          for i in 1 2 3 4 5; do git push -q origin offload-results && break || { git pull -q --rebase origin offload-results; sleep 2; }; done
+      - name: Fail the job if anything was red
+        run: |
+          cat /tmp/out/summary.txt || true
+          grep -q 'OVERALL: GREEN' /tmp/out/summary.txt
   vite-build:
     if: github.actor == github.repository_owner
     runs-on: ubuntu-latest
@@ -61,22 +68,30 @@ jobs:
           AGE_KEY: ${{ secrets.AGE_KEY }}
         run: |
           sudo apt-get install -y -qq age > /dev/null
-          umask 077; printf '%s\n' "$AGE_KEY" > /tmp/k
+          umask 077; printf '%s
+' "$AGE_KEY" > /tmp/k
           mkdir -p /tmp/app && age -d -i /tmp/k bundle/src.tar.gz.age | tar xz -C /tmp/app
-          shred -u /tmp/k
+          shred -u /tmp/k; echo "source decrypted: $(ls /tmp/app | wc -l) top-level entries"
       - name: Production build (details encrypted)
         working-directory: /tmp/app
         run: |
           mkdir -p /tmp/out
-          npm ci --no-audit --no-fund --ignore-scripts > /tmp/out/npm.txt 2>&1 || echo "npm ci: FAILED"
+          npm ci --no-audit --no-fund --ignore-scripts > /tmp/out/npm.txt 2>&1; nrc=$?
           npm run build > /tmp/out/build.txt 2>&1; brc=$?
-          echo "vite build: rc=$brc"; echo "$brc" > /tmp/out/rc.txt
-          du -sh dist 2>/dev/null | cut -f1 | sed 's/^/dist size: /' || true
-      - name: Encrypt the details
+          { echo "npm ci rc=$nrc"; echo "vite+esbuild build rc=$brc"; du -sh dist 2>/dev/null | cut -f1 | sed 's/^/dist size: /';
+            if [ $nrc = 0 ] && [ $brc = 0 ]; then echo "OVERALL: GREEN"; else echo "OVERALL: RED"; fi; } > /tmp/out/summary.txt
+      - name: Encrypt details, publish results to the results branch
         if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          sudo apt-get install -y -qq age > /dev/null || true
-          tar cz -C /tmp out | age -r "$AGE_PUB" -o /tmp/results-build.tar.gz.age
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: results-build, path: /tmp/results-build.tar.gz.age, retention-days: 7 }
+          tar cz -C /tmp out | age -r "$AGE_PUB" -o /tmp/details.tar.gz.age
+          git clone -q --depth 1 -b offload-results "https://x-access-token:$GH_TOKEN@github.com/${{ github.repository }}" /tmp/res
+          d=/tmp/res/run-${{ github.run_number }}-vite-build; mkdir -p $d
+          cp /tmp/details.tar.gz.age $d/; cp /tmp/out/summary.txt $d/ 2>/dev/null || echo "no summary" > $d/summary.txt
+          cd /tmp/res && git add -A && git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "results run-${{ github.run_number }} vite-build"
+          for i in 1 2 3 4 5; do git push -q origin offload-results && break || { git pull -q --rebase origin offload-results; sleep 2; }; done
+      - name: Fail the job if anything was red
+        run: |
+          cat /tmp/out/summary.txt || true
+          grep -q 'OVERALL: GREEN' /tmp/out/summary.txt
