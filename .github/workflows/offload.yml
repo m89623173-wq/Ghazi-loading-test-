@@ -25,8 +25,7 @@ jobs:
           AGE_KEY: ${{ secrets.AGE_KEY }}
         run: |
           sudo apt-get install -y -qq age > /dev/null
-          umask 077; printf '%s
-' "$AGE_KEY" > /tmp/k
+          umask 077; printf '%s\n' "$AGE_KEY" > /tmp/k
           mkdir -p /tmp/app && age -d -i /tmp/k bundle/src.tar.gz.age | tar xz -C /tmp/app
           shred -u /tmp/k; echo "source decrypted: $(ls /tmp/app | wc -l) top-level entries"
       - name: Install, typecheck, run all tests (details encrypted)
@@ -68,8 +67,7 @@ jobs:
           AGE_KEY: ${{ secrets.AGE_KEY }}
         run: |
           sudo apt-get install -y -qq age > /dev/null
-          umask 077; printf '%s
-' "$AGE_KEY" > /tmp/k
+          umask 077; printf '%s\n' "$AGE_KEY" > /tmp/k
           mkdir -p /tmp/app && age -d -i /tmp/k bundle/src.tar.gz.age | tar xz -C /tmp/app
           shred -u /tmp/k; echo "source decrypted: $(ls /tmp/app | wc -l) top-level entries"
       - name: Production build (details encrypted)
