@@ -1,0 +1,46 @@
+npm ci rc=0
+tsc rc=0 errors=0
+PASS  Stage A  Agent foundation (SSRF, tasks, approvals, logs)  (29/29)
+PASS  Stage A  Job prompt: exact posts / allPositions  (12/12)
+PASS  Stage B  System health, alerts, drop-off  (25/25)
+PASS  Stage C  Study Library (RAG) + sources  (28/28)
+PASS  Stage D  Mentor modes (English / progress / UK guide)  (12/12)
+PASS  Stage E  Account suspension (2-step approval, audit, enforcement)  (15/15)
+PASS  Stage F  Failure diagnosis + read-only orchestrator  (20/20)
+PASS  Stage F2 Independent job supervisor (rules + quoted AI audit)  (15/15)
+PASS  Stage G  WhatsApp Business API (consent, template, webhook)  (18/18)
+PASS  Stage H  Voice conversation + installable app (PWA)  (27/27)
+PASS  Stage I  Video editor (plan, ffmpeg, job worker; real ffmpeg when installed)  (16/16)
+PASS  Stage J  Release / deploy with approval (GitHub gate, 2-step confirm, health, rollback)  (32/32)
+PASS  Fonts    Jameel Noori Nastaleeq / Kasheeda Urdu subtitles (real ffmpeg + Pillow)  (10/10)
+PASS  Jobs     positionDetails shown in the job screens  (4/4)
+PASS  Library  Word / PDF / text file reading for the Study Library  (8/8)
+PASS  Library  MCQ explanations into the Study Library (safe sync)  (10/10)
+PASS  Assistant  read-only release / video / library tools  (5/5)
+PASS  Push      phone notifications (VAPID + RFC 8291, SSRF guard, service worker)  (12/12)
+PASS  Stage K  Local agent: pairing, plans, approvals, runner, panel  (21/21)
+PASS  Stage K  Local agent on a REAL Chromium (skipped if Playwright is not installed)  (6/6)  [PART SKIPPED: NOTE: Playwright/Chromium not found: bro
+PASS  Stage K  Google connection (OAuth + PKCE, read-only)  (11/11)
+PASS  Stage L  No double scan per PKT slot, apply link really opened, PDF/image ads read, cron ping retry  (15/15)
+PASS  Existing  zero-result source checks  (12/12)
+PASS  Existing  country-wise source counting  (7/7)
+PASS  Existing  cron completion tracking  (15/15)
+PASS  Existing  persistent scheduler lock  (12/12)
+PASS  Existing  PK->UK scan chaining  (16/16)
+PASS  Existing  MCQ rotation (static)
+PASS  Existing  candidate profile persistence
+PASS  Module 1  PK+UK tracker, R2 hybrid ad pipeline, Vision how-to-apply & Zero-Wrong-Redirect  (11/11)
+PASS  Module 2  Video batcher (atomic locks, hashed Colab token), viral blueprint, Resend honesty, real HTTP routes  (19/19)
+PASS  Module 5a Match score on real ad strings, tracker isolation, grounded cover letter, real HTTP routes  (13/13)
+PASS  Module 4  YouTube OAuth, anti-spam queue (6/day, 2-3h gap), private-video honesty, red button wiring  (13/13)
+PASS  Module 5b Self-learning hooks: retention maths, honest verdicts, daily report, lessons for next batch  (10/10)
+PASS  Speed v2 Hybrid L1/L2 cache + stampede guard, write batching, load guard, bot shield, heavy gate, strict PayFast, wiring
+PASS  Kit      Automation kit: SQL order, safety locks, key rotation, scripts syntax
+PASS  Scaling  Auth cache safety, gzip (streams excluded), /api/jobs cache + CGNAT-safe limits (real HTTP)
+PASS  Module 3  Studio gallery: signed links, Range streaming, opt-in auto-delete, R2 usage %, Colab studio routes  (8/8)
+PASS  Colab     Library tests with REAL ffmpeg: 1080p/9:16 render, Urdu captions, ducking in dB, Ken Burns, API retries, notebooks compile  (0/0)  [PA
+PASS  Passkey   WebAuthn register/login, replay & counter checks, no email enumeration  [PART SKIPPED: 4) SKIPPED: the live HTTP checks need a server 
+PASS  Live      Gemini Live voice: quota counter, barge-in, graceful end, refunds, VAD, e2e  (54/54)
+PASS  Tavily    live search key pool: 429 rest 60 s, 432/433 monthly skip, credits, rotation, no key leaks  (8/8)
+run_all_tests rc=0
+OVERALL: GREEN
