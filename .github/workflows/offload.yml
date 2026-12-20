@@ -1,0 +1,82 @@
+name: "offload - encrypted private source, tests and builds on public free minutes"
+# The private source is only ever stored here AGE-ENCRYPTED (bundle/src.tar.gz.age). The key is a secret of this repo.
+# Public logs show only suite names and pass/fail counts; every detailed output is encrypted into an artifact that only the owner can open.
+on:
+  push:
+    branches: [offload]
+permissions:
+  contents: read
+concurrency:
+  group: offload
+  cancel-in-progress: true
+jobs:
+  typecheck-and-tests:
+    if: github.actor == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      AGE_PUB: age1p944wg8h7242xy0gq3mgz4kqqqtwfwsm40ep9aj2dc3lws38y9dqz602s5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Decrypt the source (key never printed)
+        env:
+          AGE_KEY: ${{ secrets.AGE_KEY }}
+        run: |
+          sudo apt-get install -y -qq age > /dev/null
+          umask 077; printf '%s\n' "$AGE_KEY" > /tmp/k
+          mkdir -p /tmp/app && age -d -i /tmp/k bundle/src.tar.gz.age | tar xz -C /tmp/app
+          shred -u /tmp/k; echo "source decrypted: $(ls /tmp/app | wc -l) top-level entries"
+      - name: Install, typecheck, run all tests (details encrypted)
+        working-directory: /tmp/app
+        run: |
+          mkdir -p /tmp/out
+          npm ci --no-audit --no-fund --ignore-scripts > /tmp/out/npm.txt 2>&1 && echo "npm ci: OK" || { echo "npm ci: FAILED"; }
+          out=$(npx tsc --noEmit 2>&1); rc=$?; echo "$out" > /tmp/out/tsc.txt; echo "tsc: rc=$rc ($(echo "$out" | grep -c 'error TS') errors)"
+          node --experimental-strip-types scripts/run_all_tests.mjs > /tmp/out/tests.txt 2>&1; trc=$?
+          grep -E '^(PASS|FAIL) ' /tmp/out/tests.txt | cut -c1-140 || true
+          echo "run_all_tests: rc=$trc"
+          echo "$rc $trc" > /tmp/out/rc.txt
+      - name: Encrypt the details
+        if: always()
+        run: |
+          sudo apt-get install -y -qq age > /dev/null || true
+          tar cz -C /tmp out | age -r "$AGE_PUB" -o /tmp/results-tests.tar.gz.age
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: results-tests, path: /tmp/results-tests.tar.gz.age, retention-days: 7 }
+  vite-build:
+    if: github.actor == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      AGE_PUB: age1p944wg8h7242xy0gq3mgz4kqqqtwfwsm40ep9aj2dc3lws38y9dqz602s5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Decrypt the source (key never printed)
+        env:
+          AGE_KEY: ${{ secrets.AGE_KEY }}
+        run: |
+          sudo apt-get install -y -qq age > /dev/null
+          umask 077; printf '%s\n' "$AGE_KEY" > /tmp/k
+          mkdir -p /tmp/app && age -d -i /tmp/k bundle/src.tar.gz.age | tar xz -C /tmp/app
+          shred -u /tmp/k
+      - name: Production build (details encrypted)
+        working-directory: /tmp/app
+        run: |
+          mkdir -p /tmp/out
+          npm ci --no-audit --no-fund --ignore-scripts > /tmp/out/npm.txt 2>&1 || echo "npm ci: FAILED"
+          npm run build > /tmp/out/build.txt 2>&1; brc=$?
+          echo "vite build: rc=$brc"; echo "$brc" > /tmp/out/rc.txt
+          du -sh dist 2>/dev/null | cut -f1 | sed 's/^/dist size: /' || true
+      - name: Encrypt the details
+        if: always()
+        run: |
+          sudo apt-get install -y -qq age > /dev/null || true
+          tar cz -C /tmp out | age -r "$AGE_PUB" -o /tmp/results-build.tar.gz.age
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: results-build, path: /tmp/results-build.tar.gz.age, retention-days: 7 }
