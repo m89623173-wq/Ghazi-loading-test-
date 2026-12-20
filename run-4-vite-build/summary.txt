@@ -1,0 +1,4 @@
+npm ci rc=0
+vite+esbuild build rc=0
+dist size: 6.5M
+OVERALL: GREEN
