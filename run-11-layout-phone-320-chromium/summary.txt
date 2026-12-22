@@ -1,0 +1,3 @@
+npm ci rc=0 playwright rc=0 crawl rc=0
+SUMMARY | phone-320 | chromium | FAIL=0 WARN=240 ok=18 states=81 seconds=1004
+OVERALL: GREEN
