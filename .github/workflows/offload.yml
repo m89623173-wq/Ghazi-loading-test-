@@ -93,3 +93,59 @@ jobs:
         run: |
           cat /tmp/out/summary.txt || true
           grep -q 'OVERALL: GREEN' /tmp/out/summary.txt
+
+  layout-check:
+    if: github.actor == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { profile: phone-320, browser: chromium }
+          - { profile: phone-360, browser: chromium }
+          - { profile: phone-360, browser: webkit }
+          - { profile: phone-414, browser: chromium }
+          - { profile: tablet-768, browser: chromium }
+          - { profile: laptop-1366, browser: chromium }
+    env:
+      AGE_PUB: age1p944wg8h7242xy0gq3mgz4kqqqtwfwsm40ep9aj2dc3lws38y9dqz602s5
+      LIVE_URL: https://gh-998852aeed494c54a7652d8edd383f34.ecs.ap-southeast-2.on.aws
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Decrypt the source (key never printed)
+        env:
+          AGE_KEY: ${{ secrets.AGE_KEY }}
+        run: |
+          sudo apt-get install -y -qq age > /dev/null
+          umask 077; printf '%s\n' "$AGE_KEY" > /tmp/k
+          mkdir -p /tmp/app && age -d -i /tmp/k bundle/src.tar.gz.age | tar xz -C /tmp/app
+          shred -u /tmp/k
+      - name: Layout crawl on the live public pages (details encrypted)
+        working-directory: /tmp/app/tools/layout
+        run: |
+          mkdir -p /tmp/out
+          npm ci --no-audit --no-fund > /tmp/out/npm.txt 2>&1; nrc=$?
+          npx playwright install --with-deps ${{ matrix.browser }} > /tmp/out/pw.txt 2>&1; prc=$?
+          URL="$LIVE_URL" PROFILE="${{ matrix.profile }}" BROWSER="${{ matrix.browser }}" MODE=check node layout-check.mjs > /tmp/out/crawl.txt 2>&1; crc=$?
+          cp -r out /tmp/out/report 2>/dev/null || true
+          S=$(grep -h "^SUMMARY" /tmp/out/crawl.txt | tail -1)
+          F=$(echo "$S" | sed -n 's/.*FAIL=\([0-9]*\).*/\1/p'); F=${F:-99}
+          { echo "npm ci rc=$nrc playwright rc=$prc crawl rc=$crc"; echo "$S"; if [ "$nrc$prc" = "00" ] && [ "$F" = "0" ]; then echo "OVERALL: GREEN"; else echo "OVERALL: RED (FAIL=$F)"; fi; } > /tmp/out/summary.txt
+      - name: Encrypt details, publish results to the results branch
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tar cz -C /tmp out | age -r "$AGE_PUB" -o /tmp/details.tar.gz.age
+          git clone -q --depth 1 -b offload-results "https://x-access-token:$GH_TOKEN@github.com/${{ github.repository }}" /tmp/res
+          d=/tmp/res/run-${{ github.run_number }}-layout-${{ matrix.profile }}-${{ matrix.browser }}; mkdir -p $d
+          cp /tmp/details.tar.gz.age $d/; cp /tmp/out/summary.txt $d/ 2>/dev/null || echo "no summary" > $d/summary.txt
+          cd /tmp/res && git add -A && git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "results run-${{ github.run_number }} layout ${{ matrix.profile }} ${{ matrix.browser }}"
+          for i in 1 2 3 4 5 6; do git push -q origin offload-results && break || { git pull -q --rebase origin offload-results; sleep 3; }; done
+      - name: Fail the job if anything was red
+        run: |
+          cat /tmp/out/summary.txt || true
+          grep -q 'OVERALL: GREEN' /tmp/out/summary.txt
