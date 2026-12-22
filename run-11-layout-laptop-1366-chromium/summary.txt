@@ -1,0 +1,3 @@
+npm ci rc=0 playwright rc=0 crawl rc=0
+SUMMARY | laptop-1366 | chromium | FAIL=0 WARN=207 ok=18 states=90 seconds=997
+OVERALL: GREEN
