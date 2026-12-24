@@ -1,0 +1,17 @@
+name: load-8000
+on:
+  push:
+    branches: [loadtest]
+permissions:
+  contents: read
+jobs:
+  k6:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - run: ulimit -n 65536; docker run --rm -i --network host --ulimit nofile=65536:65536 -e SHARD=${{ matrix.shard }} grafana/k6:0.54.0 run --quiet - < load.js
